@@ -1,0 +1,11 @@
+# Copy to .dev.vars for local development.
+# ducklingAccount is a public Clerk OAuth client: the client ID below is public
+# and already the default in src/worker/auth.ts. No client secret is needed –
+# the code exchange uses PKCE.
+CLERK_CLIENT_ID=IfpbiNn0RLW8FW2h
+CLERK_ISSUER=https://clerk.ducklingos.me
+# Optional: pin the redirect origin (must also be registered in Clerk).
+# APP_ORIGIN=http://localhost:5173
+# `1` shows the shared demo sign-in on local previews. Do not set this on a
+# deployment where real accounts matter.
+DEV_LOGIN=1

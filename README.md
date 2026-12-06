@@ -1,84 +1,62 @@
-# 🎓 Studyling Learning Platform (PWA, Neon Tech & Vercel)
+# Study app
 
-Vollständige Realisierung des **Google Stitch Projekts „Studyling Learning Platform“** als moderne **Progressive Web App (PWA)** mit nativer **Neon Tech (Serverless PostgreSQL)** Datenbank-Architektur, **Authentifizierung (Login & Sign Up)**, **Admin-Panel** und **Vercel-Deployment**.
+A flashcard study app in the spirit of Quizlet: a library of decks, three study
+modes (flashcards, multiple-choice learn and a timed match game), per-card
+mastery with a light spaced-repetition schedule, streaks, and a progress page
+with an activity heatmap and accuracy history. Cards can carry an image, a
+marketplace shares sets with other learners (the curated curriculum sets live
+under "Von Studyling"), and a Pomodoro page keeps study rounds honest. It runs
+on Freebuff Sites with D1 for data and R2 for images; login is Clerk OAuth with
+ducklingAccount, and everything is scoped to the signed-in user.
 
----
+The product name is `BRAND` in `src/shared/types.ts`; change it once.
 
-## 🌟 Neu: Vercel Environment Variables & Admin Panel
+## Run it
 
-- **🔒 Sicherer Serverless-Betrieb über Environment Variables**:
-  - Endnutzer tragen **keine** Datenbank-URLs mehr im Browser ein!
-  - Die Neon Tech Verbindung wird serverseitig über die Environment Variable `DATABASE_URL` (in Vercel oder lokaler `.env`) gesteuert.
-- **🛡️ Rollenbasierte Zugriffskontrolle (RBAC)**:
-  - Rollen: `student` und `admin`.
-  - Passwörter werden mit `bcrypt` gehasht, Sitzungen mit sicheren JWT-Tokens verwaltet.
-- **⚙️ Vollständiges In-App Admin Panel**:
-  - **Fächer & Kurse verwalten**: Neue Fächer mit Modulen, Stufen und Semestern anlegen oder löschen.
-  - **Lernpfade bearbeiten**: Neue Abschnitte und Lektionen (Nummer, Titel, Beschreibung, XP, Lektion oder Meilenstein) konfigurieren.
-  - **Aufgaben & Quizfragen erstellen**: Fragen mit Thema, Fragetext, Hervorhebung, Antwortoptionen A, B, C und Auflösungserklärung anlegen.
-  - **Benutzerverwaltung**: Benutzer einsehen und mit 1 Klick zum Administrator ernennen oder zurückstufen.
-
----
-
-## 🔑 Demo-Zugangsdaten (Sofort testbar)
-
-| Rolle | E-Mail | Passwort | Berechtigungen |
-|---|---|---|---|
-| **Administrator** | `admin@studyling.app` | `AdminPassword123!` | Voller Zugriff auf das Admin-Panel, Fächer, Lernpfade, Aufgaben & Rollen |
-| **Student** | `alex@studyling.app` | `Studyling2025!` | Standard-Lernzugriff, Kurse, Timer, Quiz & 12-Tage-Streak |
-
-> 💡 *Tipp:* Im Anmelde-Fenster gibt es praktische 1-Klick-Buttons (**„🔑 Als Admin“** und **„🎒 Als Student“**), um sich sofort ohne Tippen einzuloggen.
-
----
-
-## 🚀 Hosting auf Vercel (1-Click Deployment)
-
-1. Repository auf GitHub mit Vercel verknüpfen: [https://github.com/The-duckling-Group/studyling](https://github.com/The-duckling-Group/studyling)
-2. Im Vercel Dashboard unter **Settings -> Environment Variables** folgende Variablen hinzufügen:
-   ```env
-   DATABASE_URL="postgresql://alex_study:passwort@ep-cool-cloud-123456.eu-central-1.aws.neon.tech/neondb?sslmode=require"
-   JWT_SECRET="studyling_production_jwt_secret_beliebiger_key"
-   ```
-3. Vercel führt den Build automatisch aus. Die Serverless Functions unter `/api/` verbinden sich mit Neon Tech, und die PWA unter `/public` wird global gecacht!
-
----
-
-## 📁 Projektstruktur
-
-```text
-studyling-platform/
-├── api/                          # Vercel Serverless Functions
-│   ├── _auth.js                  # JWT & Bcrypt Auth Helpers
-│   ├── _db.js                    # Neon Tech Serverless DB Client (DATABASE_URL)
-│   └── index.js                  # Unified API Handler (Auth, Courses, Path, Admin)
-├── database/                     # Neon Tech PostgreSQL Skripte
-│   ├── 01_schema.sql             # Tabellen mit Rollen (admin, student) & Constraints
-│   ├── 02_seed.sql               # Seed-Daten inkl. Admin- und Student-Accounts
-│   ├── 03_views_and_functions.sql# Stored Procedures für Quiz, Timer & Pfade
-│   ├── init_all.sql              # Master-Skript für den Neon SQL Editor
-│   └── README_NEON.md            # Neon Tech Einrichtungsanleitung
-├── public/                       # PWA Frontend Shell (Google Stitch Design)
-│   ├── index.html                # App Shell mit Admin-Panel & Auth-Modals
-│   ├── app.js                    # SPA Controller, Audio-Synthesizer, Admin-Logik
-│   ├── neon-client.js            # API-Client mit Auth-Header & Offline-Sync
-│   ├── styles.css                # Stitch Tailwind Styles & Material Symbols
-│   ├── manifest.json             # PWA Web App Manifest
-│   ├── sw.js                     # Service Worker für Offline-Caching
-│   └── icons/                    # App-Icons (SVG, 192px, 512px)
-├── stitch-designs/               # Original Google Stitch HTML-Referenzen
-├── server.js                     # Lokaler Entwicklungs-Server & API Proxy
-├── vercel.json                   # Vercel Serverless Routing-Konfiguration
-├── .env.example                  # Vorlage für Environment Variables
-├── package.json
-└── README.md
+```sh
+bun install
+bun run dev        # http://localhost:5173 with local D1 and R2 (Miniflare)
+bun run build      # dist/client (assets) + dist/study/index.js (Worker)
 ```
 
----
+With `DEV_LOGIN=1` in a local `.dev.vars`, the sign-in page also offers a demo
+access (one shared `dev-user`, so no real account data is touched). A new
+account is seeded with three sample decks and some history.
 
-## 💻 Lokaler Start
+## Connect the ducklingAccount login
 
-```bash
-cd /home/eymen/.gemini/antigravity-cli/scratch/studyling-platform
-npm start
-```
-Die App ist anschließend unter `http://localhost:3000` erreichbar.
+The login is a standard OAuth 2.0 authorization-code flow with PKCE against the
+Clerk instance `https://clerk.ducklingos.me`. It is a public client, so no
+client secret is involved: the client ID and issuer are published defaults in
+`src/worker/auth.ts` and can be overridden with `CLERK_CLIENT_ID` and
+`CLERK_ISSUER`.
+
+1. In Clerk, register the callback URL `<your origin>/auth/clerk/callback`,
+   enable "Public" and (recommended) "Require PKCE".
+2. Set `APP_ORIGIN` only if the public origin differs from the request host.
+3. `bun run build`, then `sites_deploy` with `deploy.json`.
+
+Sessions are rows in `auth_sessions`; the cookie carries a random token, the
+database only its SHA-256 hash. Signing out deletes the local session.
+
+## Where things are
+
+- `src/worker/` is the Hono API. `db.ts` owns the schema (created on first
+  request) and the streak maths, `seed.ts` the sample decks, `auth.ts` the
+  ducklingAccount session helpers, `routes/auth.ts` the OAuth flow and sign-out,
+  `routes/decks.ts` decks, cards, images and session recording (where mastery
+  and due dates are updated), `routes/account.ts` the profile and stats,
+  `routes/catalog.ts` the curriculum sets and `routes/marketplace.ts` sharing.
+- `src/app/` is the React app. `pages/Flashcards.tsx`, `Learn.tsx` and
+  `Match.tsx` are the study modes; each ends in `components/Summary.tsx`,
+  which records the session once. `pages/Focus.tsx` is the Pomodoro timer and
+  `pages/Marketplace.tsx` holds "Von der Community" and "Von Studyling".
+  `components/ui.tsx` holds the primitives.
+- `src/styles.css` holds the design tokens. Everything rounded is a squircle
+  via `corner-shape`; true circles use the `round` class.
+
+## Security notes
+
+Every `/api/*` route requires a signed-in user and scopes queries by
+`owner_sub`. Mutations must be same-origin. Images are addressed by card row,
+never by R2 key. Personalised responses are `Cache-Control: private, no-store`.
