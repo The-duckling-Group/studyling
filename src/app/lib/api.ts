@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import type { AuthStatus, Card, CatalogSet, Deck, MarketplaceListing, Me, Session, SessionResult, Stats, StudyMode } from '../../shared/types'
+import type { AuthStatus, Card, CatalogSet, CourseDetail, CourseSummary, Deck, MarketplaceListing, Me, Session, SessionResult, Stats, StudyMode, TestDetail, TestResult } from '../../shared/types'
 
 export class ApiError extends Error {
   constructor(
@@ -48,6 +48,16 @@ export const useDeck = (id: string | undefined) =>
 export const useStats = () => useQuery({ queryKey: ['stats'], queryFn: () => api<Stats>('/stats') })
 export const useCatalog = (grade: number) =>
   useQuery({ queryKey: ['catalog', grade], queryFn: () => api<{ grade: number; items: CatalogSet[] }>(`/catalog?grade=${grade}`) })
+export const useCourses = () => useQuery({ queryKey: ['courses'], queryFn: () => api<{ items: CourseSummary[] }>('/courses') })
+export const useCourse = (id: string | undefined) =>
+  useQuery({ queryKey: ['course', id], queryFn: () => api<CourseDetail>(`/courses/${id}`), enabled: Boolean(id) })
+export const useTests = () =>
+  useQuery({
+    queryKey: ['tests'],
+    queryFn: () => api<{ items: TestResult[]; decks: { id: string; title: string; hue: number; cardCount: number }[] }>('/tests'),
+  })
+export const useTest = (id: string | undefined, enabled = true) =>
+  useQuery({ queryKey: ['test', id], queryFn: () => api<TestDetail>(`/tests/${id}`), enabled: Boolean(id) && enabled })
 export const useMarketplace = (query: string) =>
   useQuery({
     queryKey: ['marketplace', query],

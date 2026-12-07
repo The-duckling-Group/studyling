@@ -75,12 +75,79 @@ decks.delete('/:id', async (c) => {
   const deckId = c.req.param('id')
   const keys = await db.prepare(`SELECT image_key FROM cards WHERE owner_sub = ? AND deck_id = ? AND image_key IS NOT NULL`).bind(owner, deckId).all<{ image_key: string }>()
   await db.batch([
+    db.prepare(`DELETE FROM deck_stars WHERE owner_sub = ? AND deck_id = ?`).bind(owner, deckId),
     db.prepare(`DELETE FROM sessions WHERE owner_sub = ? AND deck_id = ?`).bind(owner, deckId),
     db.prepare(`DELETE FROM card_progress WHERE owner_sub = ? AND deck_id = ?`).bind(owner, deckId),
     db.prepare(`DELETE FROM cards WHERE owner_sub = ? AND deck_id = ?`).bind(owner, deckId),
     db.prepare(`DELETE FROM decks WHERE owner_sub = ? AND id = ?`).bind(owner, deckId),
   ])
   if (c.env.FILES && keys.results.length) await c.env.FILES.delete(keys.results.map((r) => r.image_key))
+  return privateJson(c, { ok: true })
+})
+
+// Favoriten: ein Stern pro Set und Nutzer, unabhängig vom Lernfortschritt.
+decks.put('/:id/star', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const deckId = c.req.param('id')
+  const input = await c.req.json<{ starred?: boolean }>().catch(() => ({ starred: false }))
+  const deck = await db.prepare(`SELECT id FROM decks WHERE owner_sub = ? AND id = ?`).bind(owner, deckId).first()
+  if (!deck) return c.json({ error: 'Not found.' }, 404)
+  if (input.starred) {
+    await db
+      .prepare(`INSERT INTO deck_stars (owner_sub, deck_id, created_at) VALUES (?, ?, ?) ON CONFLICT(owner_sub, deck_id) DO NOTHING`)
+      .bind(owner, deckId, now())
+      .run()
+  } else {
+    await db.prepare(`DELETE FROM deck_stars WHERE owner_sub = ? AND deck_id = ?`).bind(owner, deckId).run()
+  }
+  return privateJson(c, { starred: Boolean(input.starred) })
+})
+
+// Kopiert ein Set samt Karten. Der Lernfortschritt startet in der Kopie bei null.
+decks.post('/:id/duplicate', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const sourceId = c.req.param('id')
+  const source = await db.prepare(`${DECK_SELECT} WHERE d.owner_sub = ? AND d.id = ?`).bind(now(), owner, sourceId).first<Record<string, unknown>>()
+  if (!source) return c.json({ error: 'Not found.' }, 404)
+  const cards = await db
+    .prepare(`SELECT term, definition FROM cards WHERE owner_sub = ? AND deck_id = ? ORDER BY position ASC, created_at ASC`)
+    .bind(owner, sourceId)
+    .all<{ term: string; definition: string }>()
+  const deckId = id()
+  const title = `${String(source.title).slice(0, 72)} (Kopie)`
+  const t = now()
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(`INSERT INTO decks (id, owner_sub, title, description, hue, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(deckId, owner, title, (source.description as string | null) ?? null, hueFor(title), t, t),
+  ]
+  cards.results.forEach((card, i) => {
+    statements.push(
+      db
+        .prepare(`INSERT INTO cards (id, owner_sub, deck_id, term, definition, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .bind(id(), owner, deckId, card.term, card.definition, i, t + i),
+    )
+  })
+  for (let i = 0; i < statements.length; i += 40) await db.batch(statements.slice(i, i + 40))
+  const row = await db.prepare(`${DECK_SELECT} WHERE d.owner_sub = ? AND d.id = ?`).bind(t, owner, deckId).first<Record<string, unknown>>()
+  return privateJson(c, { deck: mapDeck(row as Record<string, unknown>) }, 201)
+})
+
+// Setzt den Lernfortschritt eines Sets zurück, ohne Karten oder Einstellungen
+// anzutasten.
+decks.post('/:id/reset-progress', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const deckId = c.req.param('id')
+  const deck = await db.prepare(`SELECT id FROM decks WHERE owner_sub = ? AND id = ?`).bind(owner, deckId).first()
+  if (!deck) return c.json({ error: 'Not found.' }, 404)
+  await db.batch([
+    db.prepare(`DELETE FROM card_progress WHERE owner_sub = ? AND deck_id = ?`).bind(owner, deckId),
+    db.prepare(`DELETE FROM sessions WHERE owner_sub = ? AND deck_id = ?`).bind(owner, deckId),
+    db.prepare(`UPDATE decks SET last_studied_at = NULL, updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(now(), owner, deckId),
+  ])
   return privateJson(c, { ok: true })
 })
 
@@ -112,6 +179,67 @@ decks.post('/:id/cards', async (c) => {
   statements.push(db.prepare(`UPDATE decks SET updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(t, owner, deckId))
   for (let i = 0; i < statements.length; i += 40) await db.batch(statements.slice(i, i + 40))
   return privateJson(c, { added: cards.length }, 201)
+})
+
+// The editor sends the whole card list at once: kept cards keep their id and
+// progress, new rows are inserted, removed rows (and their images) are deleted,
+// and the array order becomes the position.
+decks.put('/:id/cards', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const deckId = c.req.param('id')
+  const deck = await db.prepare(`SELECT id FROM decks WHERE owner_sub = ? AND id = ?`).bind(owner, deckId).first()
+  if (!deck) return c.json({ error: 'Not found.' }, 404)
+  type CardInput = { id?: string | null; term?: string; definition?: string }
+  const input = await c.req.json<{ cards?: CardInput[] }>().catch(() => ({ cards: [] as CardInput[] }))
+  const cards = (input.cards ?? [])
+    .map((card) => ({
+      id: typeof card.id === 'string' ? card.id : null,
+      term: card.term?.trim().slice(0, 300) ?? '',
+      definition: card.definition?.trim().slice(0, 600) ?? '',
+    }))
+    .filter((card) => card.term && card.definition)
+    .slice(0, 500)
+
+  const existing = await db
+    .prepare(`SELECT id, image_key FROM cards WHERE owner_sub = ? AND deck_id = ?`)
+    .bind(owner, deckId)
+    .all<{ id: string; image_key: string | null }>()
+  const existingIds = new Set(existing.results.map((row) => row.id))
+  const kept = new Set(cards.map((card) => card.id).filter((cardId): cardId is string => Boolean(cardId && existingIds.has(cardId))))
+  const removed = existing.results.filter((row) => !kept.has(row.id))
+  const t = now()
+  const statements: D1PreparedStatement[] = []
+  if (removed.length > 0) {
+    const marks = removed.map(() => '?').join(', ')
+    const ids = removed.map((row) => row.id)
+    statements.push(
+      db.prepare(`DELETE FROM card_progress WHERE owner_sub = ? AND card_id IN (${marks})`).bind(owner, ...ids),
+      db.prepare(`DELETE FROM cards WHERE owner_sub = ? AND deck_id = ? AND id IN (${marks})`).bind(owner, deckId, ...ids),
+    )
+  }
+  cards.forEach((card, position) => {
+    if (card.id && existingIds.has(card.id)) {
+      statements.push(
+        db
+          .prepare(`UPDATE cards SET term = ?, definition = ?, position = ? WHERE owner_sub = ? AND id = ? AND deck_id = ?`)
+          .bind(card.term, card.definition, position, owner, card.id, deckId),
+      )
+    } else {
+      statements.push(
+        db
+          .prepare(`INSERT INTO cards (id, owner_sub, deck_id, term, definition, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+          .bind(id(), owner, deckId, card.term, card.definition, position, t + position),
+      )
+    }
+  })
+  statements.push(db.prepare(`UPDATE decks SET updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(t, owner, deckId))
+  for (let i = 0; i < statements.length; i += 40) await db.batch(statements.slice(i, i + 40))
+  if (c.env.FILES) {
+    const keys = removed.map((row) => row.image_key).filter((key): key is string => Boolean(key))
+    if (keys.length > 0) await c.env.FILES.delete(keys)
+  }
+  return privateJson(c, { cardCount: cards.length })
 })
 
 decks.patch('/:id/cards/:cardId', async (c) => {

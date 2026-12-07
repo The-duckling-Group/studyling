@@ -1,14 +1,16 @@
 import { motion } from 'motion/react'
-import { Flame } from 'lucide-react'
+import { ClipboardCheck, Flame, Star } from 'lucide-react'
 import { Link } from 'react-router'
 
 import { Card, Skeleton } from '../components/ui'
-import { useStats } from '../lib/api'
+import { useCourses, useStats, useTests } from '../lib/api'
 import { cx } from '../lib/cx'
 import { relativeTime } from '../lib/format'
 
 export function StatsPage() {
   const { data, isLoading } = useStats()
+  const { data: courseData } = useCourses()
+  const { data: testData } = useTests()
 
   if (isLoading || !data) {
     return (
@@ -119,7 +121,7 @@ export function StatsPage() {
                 <span className={cx('round size-2 shrink-0 rounded-full', s.accuracy >= 80 ? 'bg-success' : s.accuracy >= 50 ? 'bg-warning' : 'bg-danger')} />
                 <span className="min-w-0 flex-1 truncate">
                   <span className="font-medium">{s.deckTitle ?? 'Deck'}</span>
-                  <span className="text-muted"> · {s.mode === 'flashcards' ? 'Karteikarten' : s.mode === 'learn' ? 'Lernen' : 'Zuordnen'}</span>
+                  <span className="text-muted"> · {modeLabel(s.mode)}</span>
                 </span>
                 <span className="tabular-nums text-muted">{s.accuracy}%</span>
                 <span className="w-16 text-right tabular-nums text-faint">{relativeTime(s.createdAt)}</span>
@@ -129,6 +131,77 @@ export function StatsPage() {
           </ul>
         </Card>
       </div>
+
+      <div className="mt-3 grid gap-3 lg:grid-cols-2">
+        <Card className="p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[14px] font-semibold">Sprachkurse</h2>
+            <Link to="/discover" className="text-[12px] font-medium text-accent hover:underline">
+              Alle Kurse
+            </Link>
+          </div>
+          <ul className="mt-4 flex flex-col gap-3.5">
+            {(courseData?.items ?? []).map((course) => (
+              <li key={course.id}>
+                <Link to={`/courses/${course.id}`} className="grid grid-cols-[1fr_auto] items-center gap-3 text-[13.5px]">
+                  <span className="truncate font-medium">
+                    {course.emoji} {course.language}
+                  </span>
+                  <span className="inline-flex items-center gap-1 tabular-nums text-muted">
+                    <Star className="size-3 text-warning" fill="currentColor" />
+                    {course.stars}
+                  </span>
+                  <span className="col-span-2 h-2 overflow-hidden rounded-[4px] bg-surface-2">
+                    <motion.span
+                      className="block h-full rounded-[4px]"
+                      style={{ background: `hsl(${course.hue} 70% 55%)` }}
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.round((course.completed / Math.max(1, course.lessonCount)) * 100)}%` }}
+                      transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+                    />
+                  </span>
+                  <span className="col-span-2 text-[11.5px] text-faint">
+                    {course.completed} von {course.lessonCount} Lektionen
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+        <Card className="p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-1.5 text-[14px] font-semibold">
+              <ClipboardCheck className="size-4 text-accent" />
+              Prüfungen
+            </h2>
+            <Link to="/tests" className="text-[12px] font-medium text-accent hover:underline">
+              Alle Tests
+            </Link>
+          </div>
+          <ul className="mt-2 divide-y divide-line">
+            {(testData?.items ?? []).slice(0, 5).map((result) => (
+              <li key={result.id} className="flex items-center gap-3 py-2.5 text-[13.5]">
+                <span className={cx('round size-2 shrink-0 rounded-full', result.accuracy >= 80 ? 'bg-success' : result.accuracy >= 50 ? 'bg-warning' : 'bg-danger')} />
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="font-medium">{result.title}</span>
+                  <span className="text-muted"> · {result.score}/{result.total}</span>
+                </span>
+                <span className="tabular-nums text-muted">{result.accuracy}%</span>
+                <span className="w-16 text-right tabular-nums text-faint">{relativeTime(result.createdAt)}</span>
+              </li>
+            ))}
+            {(testData?.items.length ?? 0) === 0 && <li className="py-6 text-center text-[13px] text-muted">Noch keine Prüfung geschrieben</li>}
+          </ul>
+        </Card>
+      </div>
     </div>
   )
+}
+
+function modeLabel(mode: string): string {
+  if (mode === 'flashcards') return 'Karteikarten'
+  if (mode === 'learn') return 'Lernen'
+  if (mode === 'match') return 'Zuordnen'
+  if (mode === 'test') return 'Test'
+  return 'Lernpfad'
 }

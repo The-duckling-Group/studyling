@@ -92,6 +92,45 @@ const SCHEMA = [
     expires_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON auth_sessions(expires_at)`,
+  // Favoriten: ein Stern pro Set und Nutzer.
+  `CREATE TABLE IF NOT EXISTS deck_stars (
+    owner_sub TEXT NOT NULL,
+    deck_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, deck_id)
+  )`,
+  // Persönliche Einstellungen wie das Tagesziel.
+  `CREATE TABLE IF NOT EXISTS user_settings (
+    owner_sub TEXT PRIMARY KEY,
+    daily_goal INTEGER NOT NULL DEFAULT 20,
+    created_at INTEGER NOT NULL
+  )`,
+  // Sprachpfade: eine Zeile pro abgeschlossener bzw. geübter Lektion.
+  `CREATE TABLE IF NOT EXISTS lesson_progress (
+    owner_sub TEXT NOT NULL,
+    course_id TEXT NOT NULL,
+    lesson_id TEXT NOT NULL,
+    stars INTEGER NOT NULL DEFAULT 0,
+    best_score INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL DEFAULT 0,
+    completed_at INTEGER,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, course_id, lesson_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS lesson_progress_course ON lesson_progress(owner_sub, course_id)`,
+  // Prüfungen: Ergebnis und die einzelnen Antworten als JSON-Snapshot.
+  `CREATE TABLE IF NOT EXISTS test_results (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    deck_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    questions TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS test_results_owner ON test_results(owner_sub, created_at DESC)`,
 ]
 
 const ready = new WeakMap<D1Database, Promise<void>>()
@@ -134,6 +173,7 @@ export const DECK_SELECT = `
     (SELECT COUNT(*) FROM cards c WHERE c.deck_id = d.id AND c.owner_sub = d.owner_sub) AS card_count,
     (SELECT COUNT(*) FROM card_progress p WHERE p.deck_id = d.id AND p.owner_sub = d.owner_sub AND p.mastery >= 80) AS mastered,
     (SELECT COALESCE(AVG(COALESCE(p.mastery, 0)), 0) FROM cards c LEFT JOIN card_progress p ON p.card_id = c.id WHERE c.deck_id = d.id AND c.owner_sub = d.owner_sub) AS mastery,
+    EXISTS(SELECT 1 FROM deck_stars s WHERE s.deck_id = d.id AND s.owner_sub = d.owner_sub) AS starred,
     (SELECT COUNT(*) FROM cards c LEFT JOIN card_progress p ON p.card_id = c.id WHERE c.deck_id = d.id AND c.owner_sub = d.owner_sub AND (p.next_due IS NULL OR p.next_due <= ?)) AS due_count
   FROM decks d`
 
@@ -145,6 +185,7 @@ export function mapDeck(r: Row) {
     hue: Number(r.hue ?? 250),
     cardCount: Number(r.card_count ?? 0),
     mastered: Number(r.mastered ?? 0),
+    starred: Boolean(r.starred),
     mastery: Math.round(Number(r.mastery ?? 0)),
     dueCount: Number(r.due_count ?? 0),
     lastStudiedAt: r.last_studied_at === null || r.last_studied_at === undefined ? null : Number(r.last_studied_at),
@@ -183,7 +224,7 @@ export function mapSession(r: Row) {
     id: r.id as string,
     deckId: r.deck_id as string,
     deckTitle: (r.deck_title as string | undefined) ?? undefined,
-    mode: r.mode as 'flashcards' | 'learn' | 'match',
+    mode: r.mode as 'flashcards' | 'learn' | 'match' | 'test' | 'path',
     score,
     total,
     accuracy: total ? Math.round((score / total) * 100) : 0,

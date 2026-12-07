@@ -1,8 +1,9 @@
-import { ArrowLeft, Brain, Check, Image as ImageIcon, Layers, MoreHorizontal, Pencil, Plus, Share2, Shuffle, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Brain, Check, ClipboardCheck, Copy, Download, Image as ImageIcon, Layers, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Share2, Shuffle, Star, Trash2, X } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { ProgressRing } from '../components/DeckCard'
+import { TutorPanel } from '../components/Tutor'
 import { Button, ConfirmDialog, Dialog, Field, Input, Menu, Spinner, Textarea, useFieldId, useToast } from '../components/ui'
 import { api, uploadCardImage, useApiMutation, useDeck, useMe } from '../lib/api'
 import { cx } from '../lib/cx'
@@ -25,6 +26,7 @@ export function Deck() {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [resetting, setResetting] = useState(false)
   const [editingCard, setEditingCard] = useState<Card | null>(null)
 
   const remove = useApiMutation(() => api(`/decks/${id}`, { method: 'DELETE' }), ['decks', 'stats', 'me'], { onSuccess: () => navigate('/') })
@@ -33,10 +35,26 @@ export function Deck() {
     onSuccess: () => toast('Im Marktplatz veröffentlicht'),
     onError: (error) => toast(error.message, 'danger'),
   })
+  const star = useApiMutation(() => api(`/decks/${id}/star`, { method: 'PUT', json: { starred: !(data?.deck.starred ?? false) } }), ['decks', 'deck'])
+  const duplicate = useApiMutation(() => api<{ deck: { id: string } }>(`/decks/${id}/duplicate`, { method: 'POST' }), ['decks', 'me'], {
+    onSuccess: (result) => {
+      toast('Set kopiert')
+      navigate(`/decks/${result.deck.id}`)
+    },
+    onError: (error) => toast(error.message, 'danger'),
+  })
+  const resetProgress = useApiMutation(() => api(`/decks/${id}/reset-progress`, { method: 'POST' }), ['deck', 'decks', 'stats', 'me'], {
+    onSuccess: () => {
+      toast('Fortschritt zurückgesetzt')
+      setResetting(false)
+    },
+    onError: (error) => toast(error.message, 'danger'),
+  })
   const imageMutation = useApiMutation((input: { cardId: string; file: File }) => uploadCardImage(id!, input.cardId, input.file), ['deck'], { onSuccess: () => toast('Bild hinzugefügt') })
   const removeImage = useApiMutation((cardId: string) => api(`/decks/${id}/cards/${cardId}/image`, { method: 'DELETE' }), ['deck'])
   const fileInput = useRef<HTMLInputElement>(null)
   const [imageTarget, setImageTarget] = useState<string | null>(null)
+  const [cardQuery, setCardQuery] = useState('')
 
   if (isLoading || !data) {
     return (
@@ -47,6 +65,20 @@ export function Deck() {
   }
   const { deck, cards, sessions } = data
   const weak = cards.filter((c) => c.progress.mastery < 40).length
+  const needle = cardQuery.trim().toLowerCase()
+  const shownCards = needle ? cards.filter((card) => card.term.toLowerCase().includes(needle) || card.definition.toLowerCase().includes(needle)) : cards
+
+  function exportDeck() {
+    const payload = { title: deck.title, description: deck.description ?? '', cards: cards.map((card) => ({ term: card.term, definition: card.definition })) }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${deck.title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'lernset'}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+    toast('Set exportiert')
+  }
 
   return (
     <div>
@@ -62,7 +94,21 @@ export function Deck() {
             <span className="absolute text-[13px] font-bold tabular-nums">{deck.mastery}%</span>
           </div>
           <div>
-            <h1 className="text-[28px] font-bold tracking-[-0.02em]">{deck.title}</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-[28px] font-bold tracking-[-0.02em]">{deck.title}</h1>
+              <button
+                type="button"
+                aria-label={deck.starred ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}
+                aria-pressed={deck.starred}
+                onClick={() => star.mutate(undefined)}
+                className={cx(
+                  'grid size-8 place-items-center rounded-tile transition-colors',
+                  deck.starred ? 'text-warning hover:bg-warning-soft' : 'text-faint hover:bg-surface-2 hover:text-fg',
+                )}
+              >
+                <Star className="size-[18px]" fill={deck.starred ? 'currentColor' : 'none'} />
+              </button>
+            </div>
             {deck.description && <p className="mt-1 max-w-xl text-[14.5px] text-muted">{deck.description}</p>}
             <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-faint">
               <span>{deck.cardCount} {deck.cardCount === 1 ? 'Karte' : 'Karten'}</span>
@@ -84,8 +130,14 @@ export function Deck() {
               </Button>
             }
             items={[
+              { label: 'Karten bearbeiten', icon: <Pencil />, onSelect: () => navigate(`/decks/${deck.id}/edit`) },
+              { label: 'Test schreiben', icon: <ClipboardCheck />, onSelect: () => navigate(`/tests/${deck.id}/run?n=${Math.min(10, deck.cardCount)}&mode=gemischt`) },
               { label: 'Set bearbeiten', icon: <Pencil />, onSelect: () => setEditing(true) },
+              { label: deck.starred ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen', icon: <Star />, onSelect: () => star.mutate(undefined) },
+              { label: 'Set duplizieren', icon: <Copy />, onSelect: () => duplicate.mutate(undefined) },
+              { label: 'Set exportieren', icon: <Download />, onSelect: exportDeck },
               { label: publish.isPending ? 'Wird geteilt …' : 'Im Marktplatz teilen', icon: <Share2 />, onSelect: () => publish.mutate(undefined) },
+              { label: 'Fortschritt zurücksetzen', icon: <RotateCcw />, onSelect: () => setResetting(true) },
               { label: 'Set löschen', icon: <Trash2 />, danger: true, onSelect: () => setDeleting(true) },
             ]}
           />
@@ -115,16 +167,49 @@ export function Deck() {
         })}
       </div>
 
-      <div className="mt-10 flex items-center justify-between">
-        <h2 className="text-[14px] font-semibold text-muted">Karten</h2>
-        {sessions[0] && (
-          <span className="text-[13px] text-faint">
-            Letzte Einheit: {sessions[0].accuracy}% · {sessions[0].mode === 'flashcards' ? 'Karteikarten' : sessions[0].mode === 'learn' ? 'Lernen' : 'Zuordnen'}
+      {deck.dueCount > 0 && (
+        <Link
+          to={`/decks/${deck.id}/flashcards?filter=due`}
+          className="mt-3 flex items-center gap-3 rounded-card bg-accent-soft px-4 py-3 text-accent transition-colors hover:bg-accent/15"
+        >
+          <span className="grid size-9 shrink-0 place-items-center rounded-tile bg-surface text-accent">
+            <RotateCcw className="size-4" />
           </span>
-        )}
+          <span className="min-w-0 flex-1 text-[13px]">
+            <span className="block font-semibold">{deck.dueCount} {deck.dueCount === 1 ? 'fällige Karte' : 'fällige Karten'} wiederholen</span>
+            <span className="block text-accent/70">Nur die Karten, die jetzt dran sind.</span>
+          </span>
+          <ArrowRight className="size-4 shrink-0" />
+        </Link>
+      )}
+
+      <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[14px] font-semibold text-muted">Karten</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          {cards.length > 0 && (
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+              <Input
+                value={cardQuery}
+                onChange={(e) => setCardQuery(e.target.value)}
+                placeholder="Karten durchsuchen"
+                aria-label="Karten durchsuchen"
+                className="h-8 w-[190px] pl-8 text-[12.5px]"
+              />
+            </div>
+          )}
+          <Link to={`/decks/${deck.id}/edit`} className="text-[13px] font-medium text-accent hover:underline">
+            Bearbeiten
+          </Link>
+        </div>
       </div>
+      {sessions[0] && (
+        <p className="mt-1 text-[13px] text-faint">
+          Letzte Einheit: {sessions[0].accuracy}% · {sessions[0].mode === 'flashcards' ? 'Karteikarten' : sessions[0].mode === 'learn' ? 'Lernen' : 'Zuordnen'}
+        </p>
+      )}
       <ul className="mt-3 flex flex-col gap-2">
-        {cards.map((card, i) => (
+        {shownCards.map((card, i) => (
           <li key={card.id} className="group grid grid-cols-[1fr_1fr_auto] items-center gap-4 rounded-card bg-surface px-5 py-3.5 shadow-card">
             <div className="flex items-start gap-4">
               <span className="w-6 shrink-0 pt-0.5 text-[12px] tabular-nums text-faint">{i + 1}</span>
@@ -172,6 +257,9 @@ export function Deck() {
             </Button>
           </li>
         )}
+        {cards.length > 0 && shownCards.length === 0 && (
+          <li className="rounded-card border-2 border-dashed border-line-strong py-10 text-center text-[13.5px] text-muted">Keine Karte passt zu „{cardQuery}“.</li>
+        )}
       </ul>
       <input
         ref={fileInput}
@@ -195,6 +283,16 @@ export function Deck() {
         loading={remove.isPending}
         title={`Set „${deck.title}" löschen?`}
         description="Alle Karten, Fortschritte und Einheiten werden entfernt."
+      />
+      <TutorPanel cards={cards} subject={deck.title} />
+      <ConfirmDialog
+        open={resetting}
+        onClose={() => setResetting(false)}
+        onConfirm={() => resetProgress.mutate(undefined)}
+        loading={resetProgress.isPending}
+        title="Fortschritt zurücksetzen?"
+        description="Beherrschte Karten und Einheiten dieses Sets werden gelöscht. Die Karten bleiben erhalten."
+        confirmLabel="Zurücksetzen"
       />
     </div>
   )

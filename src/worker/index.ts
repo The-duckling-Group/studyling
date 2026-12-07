@@ -6,8 +6,10 @@ import type { AppContext, Env } from './env'
 import { account } from './routes/account'
 import { auth } from './routes/auth'
 import { catalog } from './routes/catalog'
+import { courses } from './routes/courses'
 import { decks } from './routes/decks'
 import { marketplace } from './routes/marketplace'
+import { tests } from './routes/tests'
 
 const app = new Hono<AppContext>()
 
@@ -29,8 +31,10 @@ const api = new Hono<AppContext>()
 api.use('*', requireDb, requireUser)
 api.route('/', account)
 api.route('/catalog', catalog)
+api.route('/courses', courses)
 api.route('/decks', decks)
 api.route('/marketplace', marketplace)
+api.route('/tests', tests)
 app.route('/api', api)
 
 app.onError((error, c) => {

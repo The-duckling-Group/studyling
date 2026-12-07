@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { authMode, privateJson } from '../auth'
 import { mapSession, now, streakFrom } from '../db'
 import type { AppContext } from '../env'
-import { clearUser, seedUser } from '../seed'
+import { clearUser, removeSampleDecks } from '../seed'
 import type { Me, Stats } from '../../shared/types'
 
 export const account = new Hono<AppContext>()
@@ -18,18 +18,44 @@ account.get('/me', async (c) => {
   const db = c.get('db')
   let row = await db.prepare(`SELECT seeded_at FROM users WHERE owner_sub = ?`).bind(user.sub).first<{ seeded_at: number | null }>()
   if (!row) {
+    // A new library starts empty: sets come from the marketplace or the editor.
     await db.prepare(`INSERT INTO users (owner_sub, created_at) VALUES (?, ?)`).bind(user.sub, now()).run()
-    // First visit: furnish the library with sample decks and some history.
-    await seedUser(db, user.sub)
-    row = { seeded_at: now() }
+    row = { seeded_at: null }
+  } else if (row.seeded_at) {
+    // Libraries created by older versions still hold the auto-added samples.
+    await removeSampleDecks(db, user.sub, c.env.FILES)
+    row = { seeded_at: null }
   }
+  const start = new Date()
+  start.setUTCHours(0, 0, 0, 0)
+  const [settings, today] = await db.batch([
+    db.prepare(`SELECT daily_goal FROM user_settings WHERE owner_sub = ?`).bind(user.sub),
+    db.prepare(`SELECT COALESCE(SUM(total), 0) AS cards, COALESCE(SUM(duration_ms), 0) AS ms FROM sessions WHERE owner_sub = ? AND created_at >= ?`).bind(user.sub, start.getTime()),
+  ])
+  const goal = Number((settings.results[0] as { daily_goal?: number } | undefined)?.daily_goal ?? 20)
+  const todayRow = today.results[0] as { cards: number; ms: number }
   const body: Me = {
     user: { sub: user.sub, name: user.name, email: user.email, picture: user.picture },
     streak: streakFrom(await sessionDays(db, user.sub)).current,
+    goal,
+    today: { cards: Number(todayRow.cards), minutes: Math.round(Number(todayRow.ms) / 60_000) },
     seeded: Boolean(row.seeded_at),
     capabilities: { database: true, files: Boolean(c.env.FILES), auth: authMode(c.env) },
   }
   return privateJson(c, body)
+})
+
+// Tagesziel (Karten pro Tag), zwischen 5 und 500.
+account.patch('/settings', async (c) => {
+  const input = await c.req.json<{ dailyGoal?: number }>().catch(() => ({ dailyGoal: undefined }))
+  const goal = Math.round(Number(input.dailyGoal))
+  if (!Number.isFinite(goal) || goal < 5 || goal > 500) return c.json({ error: 'Wähle ein Tagesziel zwischen 5 und 500 Karten.' }, 400)
+  await c
+    .get('db')
+    .prepare(`INSERT INTO user_settings (owner_sub, daily_goal, created_at) VALUES (?, ?, ?) ON CONFLICT(owner_sub) DO UPDATE SET daily_goal = excluded.daily_goal`)
+    .bind(c.get('user').sub, goal, now())
+    .run()
+  return privateJson(c, { goal })
 })
 
 account.get('/stats', async (c) => {
@@ -89,10 +115,7 @@ account.get('/stats', async (c) => {
 })
 
 account.post('/account/reset', async (c) => {
-  const db = c.get('db')
-  const owner = c.get('user').sub
-  await clearUser(db, owner)
-  await seedUser(db, owner)
+  await clearUser(c.get('db'), c.get('user').sub)
   return privateJson(c, { ok: true })
 })
 

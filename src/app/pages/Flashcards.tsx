@@ -1,11 +1,12 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Check, RotateCcw, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { StudyFrame } from '../components/Shell'
+import { SpeakButton } from '../components/SpeakButton'
 import { Summary, shuffle } from '../components/Summary'
-import { Spinner } from '../components/ui'
+import { Button, Spinner } from '../components/ui'
 import { useDeck } from '../lib/api'
 import { cx } from '../lib/cx'
 import type { Card, SessionResult } from '../../shared/types'
@@ -14,8 +15,16 @@ export function Flashcards() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { data, isLoading } = useDeck(id)
+  const [params] = useSearchParams()
+  const dueOnly = params.get('filter') === 'due'
+  const cards = useMemo(() => {
+    if (!data) return []
+    if (!dueOnly) return data.cards
+    const time = Date.now()
+    return data.cards.filter((card) => card.progress.nextDue === null || card.progress.nextDue <= time)
+  }, [data, dueOnly])
   const [round, setRound] = useState(0)
-  const order = useMemo(() => (data ? shuffle(data.cards) : []), [data, round])
+  const order = useMemo(() => shuffle(cards), [cards, round])
   const [index, setIndex] = useState(0)
   const [flipped, setFlipped] = useState(false)
   const [results, setResults] = useState<SessionResult[]>([])
@@ -23,7 +32,7 @@ export function Flashcards() {
   const [startedAt, setStartedAt] = useState(Date.now())
 
   const card: Card | undefined = order[index]
-  const done = Boolean(data) && index >= order.length
+  const done = Boolean(data) && order.length > 0 && index >= order.length
 
   function answer(correct: boolean) {
     if (!card) return
@@ -43,7 +52,7 @@ export function Flashcards() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (done) return
+      if (done || order.length === 0) return
       if (e.key === ' ' || e.key === 'Enter') (e.preventDefault(), setFlipped((f) => !f))
       if (e.key === 'ArrowRight') answer(true)
       if (e.key === 'ArrowLeft') answer(false)
@@ -64,12 +73,23 @@ export function Flashcards() {
 
   return (
     <StudyFrame
-      title={data.deck.title}
+      title={dueOnly ? `${data.deck.title} · fällig` : data.deck.title}
       progress={order.length ? Math.min(1, index / order.length) : 0}
       onExit={() => navigate(`/decks/${id}`)}
-      right={!done && <span className="text-[13px] tabular-nums text-muted">{Math.min(index + 1, order.length)} von {order.length}</span>}
+      right={!done && order.length > 0 && <span className="text-[13px] tabular-nums text-muted">{Math.min(index + 1, order.length)} von {order.length}</span>}
     >
-      {done ? (
+      {order.length === 0 ? (
+        <div className="m-auto max-w-[440px] text-center">
+          <p className="text-[20px] font-semibold">Nichts fällig</p>
+          <p className="mt-2 text-[14px] leading-relaxed text-muted">Alle Karten in diesem Set sind für später eingeplant. Schau morgen wieder vorbei oder lerne jetzt alle Karten.</p>
+          <div className="mt-6 flex justify-center gap-2">
+            <Button onClick={() => navigate(`/decks/${id}`)}>Zurück zum Set</Button>
+            <Button variant="primary" onClick={() => navigate(`/decks/${id}/flashcards`, { replace: true })}>
+              Alle Karten
+            </Button>
+          </div>
+        </div>
+      ) : done ? (
         <Summary deckId={data.deck.id} mode="flashcards" results={results} startedAt={startedAt} onAgain={restart} />
       ) : (
         <div className="flex flex-1 flex-col">
@@ -79,6 +99,13 @@ export function Flashcards() {
           </div>
 
           <div className="relative mt-5 flex-1 [perspective:1600px]" style={{ minHeight: 360 }}>
+            {card && !flipped && (
+              <div className="pointer-events-none absolute right-4 top-3 z-10">
+                <div className="pointer-events-auto">
+                  <SpeakButton text={card.term} language="Deutsch" size="sm" label={`„${card.term}“ vorlesen`} />
+                </div>
+              </div>
+            )}
             <AnimatePresence initial={false} custom={direction} mode="popLayout">
               {card && (
                 <motion.button

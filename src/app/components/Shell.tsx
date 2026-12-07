@@ -1,9 +1,10 @@
-import { Flame } from 'lucide-react'
+import { Flame, Trophy } from 'lucide-react'
 import { Link, NavLink, Outlet } from 'react-router'
 
 import { BRAND } from '../../shared/types'
 import { useMe } from '../lib/api'
 import { cx } from '../lib/cx'
+import { SearchButton } from './Search'
 import { Avatar } from './ui'
 
 export function Logo({ className }: { className?: string }) {
@@ -31,6 +32,12 @@ export function Shell() {
               <NavLink to="/" end className={({ isActive }) => cx(link, isActive ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>
                 Bibliothek
               </NavLink>
+              <NavLink to="/discover" className={({ isActive }) => cx(link, isActive ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>
+                Lernen
+              </NavLink>
+              <NavLink to="/tests" className={({ isActive }) => cx(link, isActive ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>
+                Tests
+              </NavLink>
               <NavLink to="/marketplace" className={({ isActive }) => cx(link, isActive ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>
                 Marktplatz
               </NavLink>
@@ -43,6 +50,15 @@ export function Shell() {
             </nav>
           </div>
           <div className="flex items-center gap-2">
+            <SearchButton />
+            <Link
+              to="/achievements"
+              aria-label="Erfolge"
+              title="Erfolge"
+              className="grid size-9 place-items-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              <Trophy className="size-4" />
+            </Link>
             {me && me.streak > 0 && (
               <Link to="/stats" className="inline-flex h-9 items-center gap-1.5 rounded-control bg-warning-soft px-3 text-[13.5px] font-semibold text-warning">
                 <Flame className="size-4" />
@@ -58,17 +74,20 @@ export function Shell() {
       <main className="mx-auto max-w-[1120px] px-5 py-8 sm:px-8 sm:py-10">
         <Outlet />
       </main>
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-line bg-bg/90 p-2 backdrop-blur-xl sm:hidden">
-        <NavLink to="/" end className={({ isActive }) => cx('flex h-11 items-center justify-center rounded-control text-[13px] font-medium', isActive ? 'bg-surface shadow-card' : 'text-muted')}>
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-bg/90 p-2 backdrop-blur-xl sm:hidden">
+        <NavLink to="/" end className={({ isActive }) => cx('flex h-11 items-center justify-center rounded-control text-[12.5px] font-medium', isActive ? 'bg-surface shadow-card' : 'text-muted')}>
           Bibliothek
         </NavLink>
-        <NavLink to="/marketplace" className={({ isActive }) => cx('flex h-11 items-center justify-center rounded-control text-[13px] font-medium', isActive ? 'bg-surface shadow-card' : 'text-muted')}>
+        <NavLink to="/discover" className={({ isActive }) => cx('flex h-11 items-center justify-center rounded-control text-[12.5px] font-medium', isActive ? 'bg-surface shadow-card' : 'text-muted')}>
+          Lernen
+        </NavLink>
+        <NavLink to="/marketplace" className={({ isActive }) => cx('flex h-11 items-center justify-center rounded-control text-[12.5px] font-medium', isActive ? 'bg-surface shadow-card' : 'text-muted')}>
           Marktplatz
         </NavLink>
-        <NavLink to="/focus" className={({ isActive }) => cx('flex h-11 items-center justify-center rounded-control text-[13px] font-medium', isActive ? 'bg-surface shadow-card' : 'text-muted')}>
+        <NavLink to="/focus" className={({ isActive }) => cx('flex h-11 items-center justify-center rounded-control text-[12.5px] font-medium', isActive ? 'bg-surface shadow-card' : 'text-muted')}>
           Fokus
         </NavLink>
-        <NavLink to="/stats" className={({ isActive }) => cx('flex h-11 items-center justify-center rounded-control text-[13px] font-medium', isActive ? 'bg-surface shadow-card' : 'text-muted')}>
+        <NavLink to="/stats" className={({ isActive }) => cx('flex h-11 items-center justify-center rounded-control text-[12.5px] font-medium', isActive ? 'bg-surface shadow-card' : 'text-muted')}>
           Fortschritt
         </NavLink>
       </nav>

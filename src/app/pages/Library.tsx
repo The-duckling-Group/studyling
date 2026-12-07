@@ -1,21 +1,63 @@
-import { ArrowRight, BookOpen, Plus, Store } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { ArrowRight, BookOpen, Plus, Search, Star, Store, Target, Upload } from 'lucide-react'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 
 import { DeckCard } from '../components/DeckCard'
-import { Button, Dialog, EmptyState, Field, Input, Skeleton, Textarea, useFieldId, useToast } from '../components/ui'
+import { Button, Dialog, EmptyState, Field, Input, Select, Skeleton, Textarea, useFieldId, useToast } from '../components/ui'
 import { api, useApiMutation, useDecks, useMe } from '../lib/api'
+import { cx } from '../lib/cx'
 import type { Deck } from '../../shared/types'
 
 export function Library() {
   const { data: me } = useMe()
   const { data, isLoading } = useDecks()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const fileInput = useRef<HTMLInputElement>(null)
   const [creating, setCreating] = useState(false)
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<'recent' | 'due' | 'mastery' | 'title'>('recent')
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
   const decks = data?.items ?? []
   const due = decks.reduce((n, d) => n + d.dueCount, 0)
   const next = decks.find((d) => d.dueCount > 0) ?? decks[0]
   const first = me?.user.name?.split(' ')[0]
   const hour = new Date().getHours()
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    const base = favoritesOnly ? decks.filter((deck) => deck.starred) : decks
+    const filtered = needle
+      ? base.filter((deck) => deck.title.toLowerCase().includes(needle) || (deck.description ?? '').toLowerCase().includes(needle))
+      : base
+    if (sort === 'recent') return filtered
+    const sorted = [...filtered]
+    if (sort === 'title') sorted.sort((a, b) => a.title.localeCompare(b.title, 'de'))
+    if (sort === 'due') sorted.sort((a, b) => b.dueCount - a.dueCount || b.mastery - a.mastery)
+    if (sort === 'mastery') sorted.sort((a, b) => b.mastery - a.mastery)
+    return sorted
+  }, [decks, query, sort, favoritesOnly])
+
+  const importDeck = useApiMutation(
+    (input: { title: string; description: string; cards: { term: string; definition: string }[] }) =>
+      api<{ deck: Deck }>('/decks', { method: 'POST', json: input }),
+    ['decks', 'me'],
+    {
+      onSuccess: (result) => {
+        toast('Set importiert')
+        navigate(`/decks/${result.deck.id}`)
+      },
+      onError: (error) => toast(error.message, 'danger'),
+    },
+  )
+
+  async function importFromFile(file: File) {
+    try {
+      importDeck.mutate(parseDeckFile(await file.text(), file.name))
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Die Datei konnte nicht gelesen werden', 'danger')
+    }
+  }
 
   return (
     <div>
@@ -27,10 +69,27 @@ export function Library() {
           </h1>
           <p className="mt-1 text-[14.5px] text-muted">{due > 0 ? `${due} ${due === 1 ? 'Karte ist' : 'Karten sind'} zur Wiederholung fällig` : 'Nichts fällig. Ein guter Tag, um etwas Neues zu lernen.'}</p>
         </div>
-        <Button variant="primary" onClick={() => setCreating(true)}>
-          <Plus />
-          Neues Set
-        </Button>
+        <div className="flex items-center gap-2">
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              if (file) void importFromFile(file)
+              e.target.value = ''
+            }}
+          />
+          <Button onClick={() => fileInput.current?.click()} loading={importDeck.isPending}>
+            <Upload />
+            Importieren
+          </Button>
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            <Plus />
+            Neues Set
+          </Button>
+        </div>
       </div>
 
       {next && (
@@ -68,10 +127,46 @@ export function Library() {
         <ArrowRight className="size-4 shrink-0 text-faint" />
       </Link>
 
-      <h2 className="mt-10 text-[14px] font-semibold text-muted">Deine Sets</h2>
+      {me && <DailyGoal goal={me.goal} cards={me.today.cards} minutes={me.today.minutes} />}
+
+      <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[14px] font-semibold text-muted">Deine Sets</h2>
+        {decks.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Bibliothek durchsuchen"
+                aria-label="Bibliothek durchsuchen"
+                className="w-[210px] pl-9"
+              />
+            </div>
+            <Select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sortierung" className="w-[170px]">
+              <option value="recent">Zuletzt gelernt</option>
+              <option value="due">Fällig zuerst</option>
+              <option value="mastery">Fortschritt</option>
+              <option value="title">Titel A–Z</option>
+            </Select>
+            <button
+              type="button"
+              aria-pressed={favoritesOnly}
+              onClick={() => setFavoritesOnly((value) => !value)}
+              className={cx(
+                'inline-flex h-9 items-center gap-1.5 rounded-control border px-3 text-[13px] font-medium transition-colors',
+                favoritesOnly ? 'border-warning/40 bg-warning-soft text-warning' : 'border-line-strong bg-surface text-muted hover:text-fg',
+              )}
+            >
+              <Star className="size-4" fill={favoritesOnly ? 'currentColor' : 'none'} />
+              Favoriten
+            </button>
+          </div>
+        )}
+      </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {isLoading && Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[168px] rounded-card" />)}
-        {decks.map((d, i) => (
+        {visible.map((d, i) => (
           <DeckCard key={d.id} deck={d} index={i} />
         ))}
         {!isLoading && (
@@ -85,9 +180,43 @@ export function Library() {
           </button>
         )}
       </div>
-      {data && decks.length === 0 && <EmptyState icon={<BookOpen />} title="Deine Bibliothek ist noch leer" description="Nimm dir ein fertiges Lernset oben oder erstelle ein eigenes Set." />}
+      {data && decks.length === 0 && (
+        <EmptyState
+          icon={<BookOpen />}
+          title="Deine Bibliothek ist noch leer"
+          description="Erstelle dein erstes Set, importiere eine JSON-Datei oder nimm dir eins im Marktplatz."
+        />
+      )}
+      {decks.length > 0 && visible.length === 0 && (
+        <p className="mt-8 text-center text-[13.5px] text-muted">
+          {query.trim() ? `Kein Set passt zu „${query}“.` : favoritesOnly ? 'Noch keine Favoriten. Tippe auf den Stern eines Sets.' : 'Kein Set gefunden.'}
+        </p>
+      )}
 
       <NewDeckDialog open={creating} onClose={() => setCreating(false)} />
+    </div>
+  )
+}
+
+function DailyGoal({ goal, cards, minutes }: { goal: number; cards: number; minutes: number }) {
+  const done = cards >= goal
+  const percent = Math.min(100, Math.round((cards / Math.max(1, goal)) * 100))
+  return (
+    <div className="mt-3 rounded-card bg-surface px-4 py-3 shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="inline-flex items-center gap-2 text-[13px] font-medium">
+          <Target className="size-4 text-accent" />
+          Tagesziel
+        </p>
+        <p className="text-[12.5px] tabular-nums text-muted">
+          <span className="font-semibold text-fg">{cards}</span> / {goal} Karten
+          {minutes > 0 && <span> · {minutes} Min.</span>}
+        </p>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-raised">
+        <div className={cx('h-full rounded-full transition-[width] duration-500', done ? 'bg-success' : 'bg-accent')} style={{ width: `${percent}%` }} />
+      </div>
+      <p className="mt-1.5 text-[11.5px] text-faint">{done ? 'Tagesziel erreicht. Stark!' : `Noch ${goal - cards} Karten bis zum Ziel.`}</p>
     </div>
   )
 }
@@ -99,6 +228,34 @@ function FieldInput(props: React.ComponentPropsWithoutRef<typeof Input>) {
 function FieldTextarea(props: React.ComponentPropsWithoutRef<typeof Textarea>) {
   const id = useFieldId()
   return <Textarea id={id} {...props} />
+}
+
+type ImportedCard = { term: string; definition: string }
+
+/** Reads an exported set JSON (or a bare array of cards) for the library import. */
+export function parseDeckFile(text: string, fallbackTitle: string): { title: string; description: string; cards: ImportedCard[] } {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new Error('Die Datei ist kein gültiges JSON.')
+  }
+  const data = Array.isArray(raw) ? { cards: raw } : typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null
+  if (!data) throw new Error('Die Datei ist kein Lernset.')
+  const cards = (Array.isArray(data.cards) ? data.cards : [])
+    .map((entry) => {
+      if (typeof entry !== 'object' || entry === null) return null
+      const card = entry as Record<string, unknown>
+      const term = typeof card.term === 'string' ? card.term.trim().slice(0, 300) : ''
+      const definition = typeof card.definition === 'string' ? card.definition.trim().slice(0, 600) : ''
+      return term && definition ? { term, definition } : null
+    })
+    .filter((card): card is ImportedCard => Boolean(card))
+    .slice(0, 500)
+  if (cards.length === 0) throw new Error('Die Datei enthält keine Karten.')
+  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 80) : fallbackTitle.replace(/\.json$/i, '').slice(0, 80) || 'Importiertes Set'
+  const description = typeof data.description === 'string' ? data.description.trim().slice(0, 300) : ''
+  return { title, description, cards }
 }
 
 export function parseCards(text: string) {

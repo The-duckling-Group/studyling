@@ -21,7 +21,9 @@ bun run build      # dist/client (assets) + dist/study/index.js (Worker)
 
 With `DEV_LOGIN=1` in a local `.dev.vars`, the sign-in page also offers a demo
 access (one shared `dev-user`, so no real account data is touched). A new
-account is seeded with three sample decks and some history.
+account starts with an empty library; the curated sets live in the marketplace
+under "Von Studyling". Libraries that older versions filled with sample decks
+are cleaned up on the next visit.
 
 ## Connect the ducklingAccount login
 
@@ -42,8 +44,9 @@ database only its SHA-256 hash. Signing out deletes the local session.
 ## Where things are
 
 - `src/worker/` is the Hono API. `db.ts` owns the schema (created on first
-  request) and the streak maths, `seed.ts` the sample decks, `auth.ts` the
-  ducklingAccount session helpers, `routes/auth.ts` the OAuth flow and sign-out,
+  request) and the streak maths, `seed.ts` the cleanup of old sample decks,
+  `auth.ts` the ducklingAccount session helpers, `routes/auth.ts` the OAuth flow
+  and sign-out,
   `routes/decks.ts` decks, cards, images and session recording (where mastery
   and due dates are updated), `routes/account.ts` the profile and stats,
   `routes/catalog.ts` the curriculum sets and `routes/marketplace.ts` sharing.
@@ -51,6 +54,8 @@ database only its SHA-256 hash. Signing out deletes the local session.
   `Match.tsx` are the study modes; each ends in `components/Summary.tsx`,
   which records the session once. `pages/Focus.tsx` is the Pomodoro timer and
   `pages/Marketplace.tsx` holds "Von der Community" and "Von Studyling".
+  `pages/DeckEditor.tsx` edits all cards of a set in one list and saves them in
+  one request; the library can import a set JSON, and a set page exports one.
   `components/ui.tsx` holds the primitives.
 - `src/styles.css` holds the design tokens. Everything rounded is a squircle
   via `corner-shape`; true circles use the `round` class.

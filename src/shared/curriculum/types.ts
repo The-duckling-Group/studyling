@@ -6,11 +6,24 @@ export type SchoolSubject =
   | 'Deutsch'
   | 'Mathematik'
   | 'Englisch'
+  | 'Französisch'
+  | 'Latein'
+  | 'Spanisch'
   | 'Sachunterricht'
   | 'Biologie'
   | 'Physik'
   | 'Chemie'
+  | 'Erdkunde'
   | 'Geschichte'
+  | 'Politik'
+  | 'Religion'
+  | 'Ethik'
+  | 'Kunst'
+  | 'Musik'
+  | 'Informatik'
+  | 'Wirtschaft'
+  | 'Technik'
+  | 'Sport'
 
 export interface CurriculumSet {
   /** Stabiler Schlüssel über Deployments hinweg; wird in der URL verwendet. */
@@ -28,9 +41,22 @@ export const SUBJECT_ORDER: SchoolSubject[] = [
   'Deutsch',
   'Mathematik',
   'Englisch',
+  'Französisch',
+  'Latein',
+  'Spanisch',
   'Sachunterricht',
   'Biologie',
   'Physik',
   'Chemie',
+  'Erdkunde',
   'Geschichte',
+  'Politik',
+  'Religion',
+  'Ethik',
+  'Kunst',
+  'Musik',
+  'Informatik',
+  'Wirtschaft',
+  'Technik',
+  'Sport',
 ]
